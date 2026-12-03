@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;padding:0;width:512px;height:512px;overflow:hidden;background:transparent}
+.bg{width:512px;height:512px;background:linear-gradient(145deg,#0f172a 0%,#1e293b 55%,#312e81 100%);position:relative;}
+svg{position:absolute;left:0;top:0}
+</style></head><body><div class="bg">
+<svg width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="up" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#fb7185"/><stop offset="1" stop-color="#e11d48"/></linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fb7185" stop-opacity="0.35"/><stop offset="1" stop-color="#fb7185" stop-opacity="0"/></linearGradient>
+  </defs>
+  <!-- grid -->
+  <g stroke="#334155" stroke-width="3" opacity="0.6">
+    <line x1="96" y1="150" x2="416" y2="150"/><line x1="96" y1="230" x2="416" y2="230"/><line x1="96" y1="310" x2="416" y2="310"/><line x1="96" y1="390" x2="416" y2="390"/>
+  </g>
+  <!-- candlesticks -->
+  <g stroke-linecap="round">
+    <line x1="140" y1="300" x2="140" y2="392" stroke="#60a5fa" stroke-width="7"/><rect x="122" y="318" width="36" height="56" rx="6" fill="#3b82f6"/>
+    <line x1="206" y1="255" x2="206" y2="360" stroke="#fb7185" stroke-width="7"/><rect x="188" y="276" width="36" height="66" rx="6" fill="#e11d48"/>
+    <line x1="272" y1="275" x2="272" y2="360" stroke="#60a5fa" stroke-width="7"/><rect x="254" y="292" width="36" height="48" rx="6" fill="#3b82f6"/>
+    <line x1="338" y1="190" x2="338" y2="300" stroke="#fb7185" stroke-width="7"/><rect x="320" y="208" width="36" height="74" rx="6" fill="#e11d48"/>
+  </g>
+  <!-- trend line + arrow -->
+  <path d="M110 360 L206 300 L272 318 L390 160" fill="none" stroke="url(#up)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M110 360 L206 300 L272 318 L390 160 L390 420 L110 420 Z" fill="url(#glow)"/>
+  <path d="M352 148 L404 136 L396 190 Z" fill="#e11d48" stroke="#e11d48" stroke-width="10" stroke-linejoin="round"/>
+  <!-- badge -->
+  <circle cx="132" cy="118" r="38" fill="#e11d48"/>
+  <text x="132" y="134" text-anchor="middle" font-family="NanumGothic" font-weight="800" font-size="44" fill="#fff">₩</text>
+</svg></div></body></html>

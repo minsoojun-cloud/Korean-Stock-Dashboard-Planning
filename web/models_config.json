@@ -1,0 +1,39 @@
+{
+  "provider": "Google Cloud Vertex AI",
+  "project_id": "min-demo-project-512802",
+  "location": "global",
+  "updated_at": "2026-12-02 18:38:28",
+  "active_model": "gemini-3.8-flash",
+  "available_models": [
+    {
+      "id": "gemini-3.9-flash-preview",
+      "label": "Gemini 3.9 Flash Preview",
+      "description": "관리 화면 추가 모델"
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "label": "Gemini 3.8 Flash (기본 · 최신 초고속 시황/뉴스 분석)",
+      "description": "실시간 종목 시황 뉴스 신호등 및 매수 타이밍 고속 분석에 최적화된 최신 모델"
+    },
+    {
+      "id": "gemini-3.8-pro",
+      "label": "Gemini 3.8 Pro (심층 밸류에이션 · PBR×ROE 정밀 추론)",
+      "description": "복합 재무지표 및 투자 원칙 심층 자문용 고성능 모델"
+    },
+    {
+      "id": "gemini-4-argon",
+      "label": "Gemini 4 Argon (차세대 초정밀 금융 추론 모델)",
+      "description": "차세대 멀티팩터 시황 예측 및 거시경제 일정/공시 분석용 모델"
+    },
+    {
+      "id": "gemini-3.0-flash",
+      "label": "Gemini 3.0 Flash (안정형 고속 모델)",
+      "description": "표준 고속 응답 및 저지연 뉴스 요약 모델"
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "label": "Gemini 2.5 Flash (호환 모드)",
+      "description": "레거시 Vertex AI 리전 호환용 경량 모델"
+    }
+  ]
+}
