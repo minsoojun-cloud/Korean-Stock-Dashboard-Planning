@@ -868,7 +868,8 @@
 
     .detail-grid-3 {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      /* 폭이 좁으면(휴대폰 모달) 자동으로 1열로 쌓이고, 넓으면 3열 */
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
       gap: 10px;
       margin-bottom: 14px;
     }
@@ -901,7 +902,13 @@
     }
     .timing-row.active { border: 2px solid #ffffff; color: #ffffff; box-shadow: 0 6px 16px rgba(15,23,42,0.22); }
     .timing-row .tr-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .timing-row .tr-title { font-size: 13.5px; font-weight: 800; white-space: nowrap; }
+    .timing-row .tr-title { font-size: 13.5px; font-weight: 800; word-break: keep-all; }
+    .timing-row { flex-wrap: wrap; row-gap: 4px; }
+    .timing-row-amt { margin-left: auto; }
+    .stock-name-main { flex-wrap: wrap; row-gap: 2px; }
+    .stock-name-main > span { word-break: keep-all; }
+    .principle-circles-label { white-space: nowrap; }
+    .holding-card-meta > span { word-break: keep-all; }
     .timing-row.active .tr-title { color: #ffffff; }
     .timing-row .tr-badge { font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.25); margin-left: 4px; }
     .timing-row .tr-sub { font-size: 11.5px; font-weight: 600; color: #94a3b8; }
@@ -990,7 +997,6 @@
 
     @media (max-width: 768px) {
       .detail-grid-3 {
-        grid-template-columns: repeat(3, 1fr);
         gap: 6px;
       }
       .detail-grid-3 .detail-stat-box {
@@ -1578,6 +1584,11 @@
       .detail-tab-btn {
         padding: 8px 4px;
         font-size: 11.5px;
+        white-space: normal;
+        word-break: keep-all;
+      }
+      .detail-modal-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
 
@@ -1649,6 +1660,47 @@
       .modal-card { max-height: 92vh; overflow-y: auto; }
       .apikey-row .btn, .data-io-row .btn { flex: 1 1 auto; justify-content: center; }
     }
+    /* 🔠 큰 글자 모드 (설정 > 글자 크기 115% 이상): 글자가 커져도 한 글자씩 줄바꿈되거나 레이아웃이 깨지지 않도록
+       Android textZoom 은 글자만 키우고 폭은 그대로라서, 가로로 나란히 있던 요소를 세로로 쌓는다. */
+    html.font-lg body { word-break: keep-all; overflow-wrap: anywhere; }
+    html.font-lg .holding-card-top { flex-direction: column; align-items: stretch; gap: 8px; }
+    html.font-lg .holding-card-top > div:first-child { width: 100%; }
+    html.font-lg .holding-card-side { flex-direction: row !important; align-items: center !important; width: 100%; }
+    html.font-lg .holding-card-side .card-field-caption { display: none; }
+    html.font-lg .holding-card .outlook-gradient-badge { min-width: 0 !important; width: 100%; }
+    html.font-lg .stock-name-main { flex-wrap: wrap; row-gap: 2px; }
+    html.font-lg .stock-name-main > span { white-space: nowrap; }
+    html.font-lg .holding-card .principle-circles-row { flex-wrap: wrap; }
+    html.font-lg .principle-circles-label { white-space: nowrap; }
+    html.font-lg .holding-card-meta > span { white-space: nowrap; }
+    html.font-lg .holding-card-journal-preview { flex-wrap: wrap; }
+    html.font-lg .detail-grid-3,
+    html.font-lg .detail-grid-4 { grid-template-columns: 1fr !important; }
+    html.font-lg .detail-stat-value { white-space: normal; }
+    html.font-lg .detail-modal-tabs { grid-template-columns: 1fr !important; }
+    html.font-lg .detail-tab-btn { white-space: normal; text-align: left; }
+    html.font-lg .timing-row { flex-wrap: wrap; row-gap: 4px; }
+    html.font-lg .timing-row .tr-title { white-space: normal; }
+    html.font-lg .timing-row-amt { flex-shrink: 1; min-width: 0; margin-left: auto; }
+    html.font-lg .vp-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto !important; }
+    html.font-lg .vp-row > div:first-child { white-space: normal !important; }
+    html.font-lg .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    html.font-lg .realized-summary-banner { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    html.font-lg .factor-pills,
+    html.font-lg .form-row,
+    html.font-lg .news-grid,
+    html.font-lg .watchlist-grid { grid-template-columns: 1fr !important; }
+    html.font-lg .main-nav-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    html.font-lg .outlook-collapsible summary { white-space: normal !important; }
+    html.font-lg, html.font-lg body { overflow-x: clip; max-width: 100%; }
+    html.font-lg .main-nav-tab-btn { white-space: normal; word-break: keep-all; min-width: 0; flex-wrap: wrap; }
+    html.font-lg .main-nav-tab-btn > span { min-width: 0; }
+    html.font-xl .kpi-grid,
+    html.font-xl .realized-summary-banner,
+    html.font-xl .main-nav-tabs { grid-template-columns: 1fr !important; }
+    html.font-xl .vp-row { grid-template-columns: 1fr auto !important; }
+    html.font-xl .vp-row > div:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+    html.font-xl .timing-row-amt { width: 100%; text-align: left; margin-left: 0; }
   </style>
 </head>
 <body>
@@ -2473,6 +2525,7 @@
   <script src="js/analyst_report.js"></script>
   <script src="js/local_store.js"></script>
   <script src="js/local_backend.js"></script>
+  <script src="js/detail_math.js"></script>
   <script>
     let dashboardState = null;
     let autoRefreshMinutes = 0;
@@ -2996,7 +3049,7 @@
         const profitClass = ev.diff_amount > 0 ? "text-up" : (ev.diff_amount < 0 ? "text-down" : "");
         const dirIcon = out.direction === "상승" ? "🔴" : (out.direction === "하락" ? "🔵" : "⚪");
 
-        const stopUnit = Number(ev.configured_stop_loss_unit || ev.recommended_stop_loss_unit || (h.buy_price * 0.9));
+        const stopUnit = DetailMath.compute(h, ev).stop;
         const curPrice = Number(ev.current_price || 0);
         const isStopBreached = (curPrice > 0 && curPrice <= stopUnit) || (ev.signal && ev.signal.code === "STOP_LOSS_TRIGGER");
 
@@ -3058,12 +3111,12 @@
                 </div>
               </div>
 
-              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+              <div class="holding-card-side" style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
                 <div class="card-field-caption" style="font-size:10.5px;font-weight:700;color:var(--text-muted);">
                   오늘 예상 시황 신호등 (확신도 그라데이션)
                 </div>
                 <div class="outlook-gradient-badge"
-                     style="background:${grad.badge_bg_gradient};color:${grad.text_color};box-shadow:${grad.box_shadow};border:1px solid ${grad.border_color};min-width:152px;">
+                     style="background:${grad.badge_bg_gradient};color:${grad.text_color};box-shadow:${grad.box_shadow};border:1px solid ${grad.border_color};">
                   <div class="outlook-badge-top">
                     <span>${dirIcon} ${out.direction} 예상</span>
                     <span>확신 ${out.confidence_pct}%</span>
@@ -3371,11 +3424,13 @@
 
       // Visual Timing Principle Spectrum & Price Position Calculation
       const sigCode = sig.code || "PRINCIPLE_HOLD";
-      const stopUnit = Number(ev.configured_stop_loss_unit || ev.recommended_stop_loss_unit || h.buy_price * 0.9);
-      const buyUnit = Number(h.buy_price || 0);
-      const curUnit = Number(ev.current_price || buyUnit);
-      const peakUnit = Math.max(Number(ev.updated_peak_price || buyUnit), curUnit, buyUnit);
-      const trailUnit = Number(ev.trailing_trigger_price || peakUnit * 0.95);
+      // 모든 숫자는 DetailMath 단일 출처에서 계산 (카드 · 타이밍 단계 · 게이지 값 일치)
+      const dm = DetailMath.compute(h, ev);
+      const stopUnit = dm.stop;
+      const buyUnit = dm.buy;
+      const curUnit = dm.cur;
+      const peakUnit = dm.peak;
+      const trailUnit = dm.trail;
 
       const gaugeMin = Math.min(stopUnit * 0.96, curUnit * 0.96);
       const gaugeMax = Math.max(peakUnit * 1.04, buyUnit * 1.12, curUnit * 1.04);
@@ -3475,25 +3530,35 @@
         if (a >= 10000) return `${sign}${Math.round(a / 10000).toLocaleString("ko-KR")}만원`;
         return `${sign}${a.toLocaleString("ko-KR")}원`;
       };
-      const shoulderQty = Number(h.quantity || 0);
-      const shoulderPnl = (trailUnit - buyUnit) * shoulderQty;
-      const shoulderPct = buyUnit > 0 ? ((trailUnit / buyUnit) - 1) * 100 : 0;
-      const shoulderTrailPct = Number(h.trailing_stop_pct ?? -5);
-      const shoulderAmountHtml = (activeTile) => `
+      const shoulderTrailPct = dm.trail_pct_setting;
+      const pnlStyle = (activeTile, v) => activeTile ? "color:#ffffff;opacity:0.95;" : (v > 0 ? "color:#be123c;" : (v < 0 ? "color:#1d4ed8;" : "color:#64748b;"));
+      // 💰 어깨익절: 추적익절선이 매수가 위에 있을 때만 '익절'. 아직 아니면 활성 조건(고점)을 안내.
+      const shoulderAmountHtml = (activeTile) => dm.shoulder_active ? `
         <div class="shoulder-amount timing-row-amt">
-          <div class="tr-price" style="${activeTile ? "color:#ffffff;" : "color:#1e40af;"}">${fmtKRW(trailUnit)}</div>
-          <div class="tr-pnl" style="${activeTile ? "color:#ffffff;opacity:0.95;" : (shoulderPnl >= 0 ? "color:#be123c;" : "color:#1d4ed8;")}">익절 시 ${fmtCompactWon(shoulderPnl)} (${shoulderPct >= 0 ? "+" : ""}${shoulderPct.toFixed(1)}%)</div>
+          <div class="tr-price" style="${activeTile ? "color:#ffffff;" : "color:#1e40af;"}">${fmtKRW(dm.trail)}</div>
+          <div class="tr-pnl" style="${pnlStyle(activeTile, dm.pnl_at_trail)}">익절 시 ${fmtCompactWon(dm.pnl_at_trail)} (${DetailMath.fmtPct(dm.trail_from_buy_pct)})</div>
+        </div>` : `
+        <div class="shoulder-amount timing-row-amt">
+          <div class="tr-price" style="${activeTile ? "color:#ffffff;" : "color:#64748b;"}">익절선 미형성</div>
+          <div class="tr-pnl" style="${activeTile ? "color:#ffffff;opacity:0.95;" : "color:#64748b;"}">고점 ${fmtKRW(dm.activation_peak)} 이상 시 활성</div>
         </div>`;
-      const stopLossAmountHtml = (activeTile) => `
+      // 🚨 즉시손절: 이미 손절가를 하회했다면 '손절 시 금액' 대신 이탈 사실과 지금 매도 시 손익을 표시
+      const stopLossAmountHtml = (activeTile) => dm.stop_breached ? `
         <div class="timing-row-amt">
-          <div class="tr-price" style="${activeTile ? "color:#ffffff;" : "color:#be123c;"}">${fmtKRW(stopUnit)}</div>
-          <div class="tr-pnl" style="${activeTile ? "color:#ffffff;opacity:0.95;" : "color:#64748b;"}">손절 시 ${fmtCompactWon((stopUnit - buyUnit) * shoulderQty)}</div>
+          <div class="tr-price" style="${activeTile ? "color:#ffffff;" : "color:#be123c;"}">${fmtKRW(dm.stop)}</div>
+          <div class="tr-pnl" style="${activeTile ? "color:#ffffff;opacity:0.95;" : "color:#be123c;"}">⚠️ 손절가 대비 ${DetailMath.fmtPct(dm.below_stop_pct)} 이탈</div>
+          <div class="tr-pnl" style="${pnlStyle(activeTile, dm.unrealized)}">지금 매도 시 ${fmtCompactWon(dm.unrealized)}</div>
+        </div>` : `
+        <div class="timing-row-amt">
+          <div class="tr-price" style="${activeTile ? "color:#ffffff;" : "color:#be123c;"}">${fmtKRW(dm.stop)}</div>
+          <div class="tr-pnl" style="${pnlStyle(activeTile, dm.pnl_at_stop)}">손절 시 ${fmtCompactWon(dm.pnl_at_stop)} (${DetailMath.fmtPct(dm.stop_from_buy_pct)})</div>
         </div>`;
 
       // 📱 세로(햄버거형)로 쌓은 5단계 매매 타이밍 — 한 줄에 한 단계씩
       const timingSpectrumTilesHtml = stageDefs.map((st) => {
         const isActive = activeStages.includes(st.idx);
-        const stSub = st.idx === 4 ? `고점 ${fmtKRW(peakUnit)} 대비 ${shoulderTrailPct}%↓` : String(st.sub || "").replace(/^\(|\)$/g, "");
+        const stSub = st.idx === 4 ? `고점 ${fmtKRW(peakUnit)} 대비 ${shoulderTrailPct}%↓`
+          : (st.idx === 0 ? `매수가 대비 ${DetailMath.fmtPct(dm.stop_from_buy_pct)}` : String(st.sub || "").replace(/^\(|\)$/g, ""));
         const amt = st.idx === 4 ? shoulderAmountHtml(isActive) : (st.idx === 0 ? stopLossAmountHtml(isActive) : "");
         if (isActive) {
           const rowBg = isStraddling ? tsActiveTileBg : `linear-gradient(135deg, ${st.solid_bg} 0%, ${st.border} 100%)`;
@@ -3534,11 +3599,9 @@
       `).join("");
 
       // Cumulative Realized P&L (지금까지의 확정 손익: 종목별 & 전체 포트폴리오 누적)
-      const holdingRealizedPnl = Number(h.realized_pnl || 0);
+      const holdingRealizedPnl = dm.realized;
       const holdingRealizedClass = holdingRealizedPnl > 0 ? "text-up" : (holdingRealizedPnl < 0 ? "text-down" : "");
-      const portfolioRealizedPnl = Number(dashboardState?.portfolio_summary?.total_realized_pnl || 0);
-      const portfolioRealizedPct = Number(dashboardState?.portfolio_summary?.total_realized_return_pct || 0);
-      const portfolioRealizedClass = portfolioRealizedPnl > 0 ? "text-up" : (portfolioRealizedPnl < 0 ? "text-down" : "");
+      const unrealClass = dm.unrealized > 0 ? "text-up" : (dm.unrealized < 0 ? "text-down" : "");
 
       document.getElementById("holding-detail-modal-body").innerHTML = `
         <!-- 1. 오늘 예상 시황 신호등 (확신도 그라데이션) — 한 줄로 접힘, 클릭 시 판단 근거 전체 펼침 -->
@@ -3573,9 +3636,7 @@
             </button>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;">
-            <span>💰 <strong>지금까지의 확정 손익:</strong> <strong class="${holdingRealizedClass}">${fmtSignedKRW(holdingRealizedPnl)}</strong> <span style="color:#64748b;font-size:11px;">(이 종목)</span></span>
-            <span style="color:#cbd5e1;">|</span>
-            <span>전체 확정손익: <strong class="${portfolioRealizedClass}">${fmtSignedKRW(portfolioRealizedPnl)} (${fmtPct(portfolioRealizedPct)})</strong></span>
+            <span>💰 <strong>이 종목 확정손익(매도 실현):</strong> <strong class="${holdingRealizedClass}">${fmtSignedKRW(holdingRealizedPnl)}</strong></span>
           </div>
         </div>
 
@@ -3584,25 +3645,27 @@
           <div class="detail-stat-box">
             <div class="detail-stat-label">매수가 · 보유수량</div>
             <div class="detail-stat-value">${fmtKRW(h.buy_price)} · ${Number(h.quantity).toLocaleString()}주</div>
-            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">총 매수원금 ${fmtKRW(ev.invested_amount)}</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">총 매수원금 ${fmtKRW(dm.invested)}</div>
           </div>
 
           <div class="detail-stat-box">
-            <div class="detail-stat-label">현재가 · 추천 손절단가</div>
+            <div class="detail-stat-label">현재가 · 손절가</div>
             <div style="display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;">
-              <span class="detail-stat-value ${chgClass}">${fmtKRW(ev.current_price)}</span>
+              <span class="detail-stat-value">${fmtKRW(dm.cur)}</span>
               <span style="font-size:12px;font-weight:800;color:#be123c;background:#fff1f2;padding:2px 7px;border-radius:6px;border:1px solid #fecdd3;white-space:nowrap;">
-                손절 ${fmtKRW(ev.recommended_stop_loss_unit)}
+                손절 ${fmtKRW(dm.stop)}
               </span>
             </div>
-            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">전일 ${fmtPct(chgPct)} · 손절여유 ${fmtPct(ev.stop_loss_buffer_pct)}</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">오늘 전일대비 <span class="${chgClass}" style="font-weight:800;">${fmtPct(chgPct)}</span></div>
+            <div style="font-size:11.5px;font-weight:800;margin-top:2px;${dm.stop_breached ? "color:#be123c;" : "color:#334155;"}">${dm.stop_breached ? `⚠️ 손절가보다 ${DetailMath.fmtPct(dm.below_stop_pct)} 아래` : `손절가까지 ${DetailMath.fmtPct(dm.dist_to_stop_pct)} 남음`}</div>
           </div>
 
           <div class="detail-stat-box">
-            <div class="detail-stat-label">평가차액 · 지금까지의 확정손익</div>
-            <div class="detail-stat-value ${profitClass}">${fmtSignedKRW(ev.diff_amount)} <span style="font-size:12.5px;">(${fmtPct(ev.profit_pct)})</span></div>
+            <div class="detail-stat-label">평가손익 (현재가−매수가)×수량</div>
+            <div class="detail-stat-value ${unrealClass}">${fmtSignedKRW(dm.unrealized)} <span style="font-size:12.5px;">(${DetailMath.fmtPct(dm.unrealized_pct, 2)})</span></div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">평가금액 ${fmtKRW(dm.valuation)}</div>
             <div style="font-size:11.5px;font-weight:800;margin-top:2px;color:#334155;">
-              지금까지의 확정손익: <span class="${holdingRealizedClass}">${fmtSignedKRW(holdingRealizedPnl)}</span>
+              이 종목 확정손익: <span class="${holdingRealizedClass}">${fmtSignedKRW(holdingRealizedPnl)}</span>
             </div>
           </div>
         </div>
@@ -3675,7 +3738,7 @@
                 <div title="현재가" style="position:absolute;left:${curPosPct}%;top:50%;transform:translate(-50%,-50%);width:18px;height:18px;border-radius:50%;background:#0f172a;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);"></div>
               </div>
               <div style="text-align:center;font-size:11.5px;font-weight:800;color:#0f172a;margin-top:5px;">
-                📍 현재가 위치: ${fmtKRW(curUnit)} (${fmtPct(ev.profit_pct)})
+                📍 현재가 위치: ${fmtKRW(curUnit)} (${DetailMath.fmtPct(dm.unrealized_pct, 2)} · ${fmtSignedKRW(dm.unrealized)})
               </div>
             </div>
 
@@ -5353,6 +5416,12 @@
         if (window.AndroidBridge && AndroidBridge.setTextZoom) { AndroidBridge.setTextZoom(String(v)); applied = true; }
       } catch (e) { applied = false; }
       if (!applied) document.documentElement.style.zoom = String(v / 100);
+      applyFontScaleClasses(v);
+    }
+    function applyFontScaleClasses(v) {
+      const root = document.documentElement;
+      root.classList.toggle("font-lg", v >= 115);
+      root.classList.toggle("font-xl", v >= 130);
     }
     function setFontScale(v) {
       localStorage.setItem("krx_font_scale", String(v));
@@ -5370,7 +5439,7 @@
           <div style="font-size:${Math.round(13 * x.v / 100)}px;">가</div><div style="font-size:10.5px;">${x.label}</div>
         </button>`).join("");
     }
-    document.addEventListener("DOMContentLoaded", () => { const v = getFontScale(); if (v !== 100) applyFontScale(v); });
+    document.addEventListener("DOMContentLoaded", () => { const v = getFontScale(); if (v !== 100) applyFontScale(v); else applyFontScaleClasses(v); });
 </script>
 </body>
 </html>
