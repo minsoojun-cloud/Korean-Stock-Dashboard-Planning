@@ -238,6 +238,32 @@
     });
   }
 
+  // 시황·리포트 같은 '텍스트 분석'에 쓸 수 없는 모델(음성·이미지·음악·로봇·에이전트 전용 등)을 걸러낸다.
+  var NON_TEXT_RE = /(tts|image|banana|imagen|veo|lyria|embedding|embed|aqa|robotics|computer-use|antigravity|deep-research|transcribe|customtools|omni|live|audio|learnlm)/i;
+  LlmClient.isTextModel = function (id) {
+    var m = _normModelId(id);
+    if (!m) return false;
+    if (NON_TEXT_RE.test(m)) return false;
+    return /^(gemini|gemma)-/i.test(m);
+  };
+
+  // 단일 모델 실제 호출 확인 (자동 대체 없음 · 공유 상태를 건드리지 않아 병렬 호출 가능)
+  // -> {ok, model, served, latency_ms, status, error}
+  LlmClient.probeModel = async function (model, opts) {
+    opts = opts || {};
+    var key = opts.apiKey || LlmClient.getApiKey();
+    var modelId = _normModelId(model);
+    if (!key) return { ok: false, model: modelId, served: '', latency_ms: 0, status: 0, error: 'Gemini API Key가 설정되지 않았습니다.' };
+    var t0 = Date.now();
+    var res = await _generateOnce(modelId, "주식 분석 앱 연결 테스트입니다. '정상'이라는 한 단어로만 답하세요.", key, opts.timeoutMs || 30000);
+    var ms = Date.now() - t0;
+    if (!res.ok) return { ok: false, model: modelId, served: '', latency_ms: ms, status: res.status || 0, error: (res.status ? 'HTTP ' + res.status + ': ' : '') + _apiErrorMessage(res) };
+    var j = _parseJson(res.text || '');
+    var txt = j ? _extractText(j) : '';
+    if (!txt) return { ok: false, model: modelId, served: (j && j.modelVersion) || '', latency_ms: ms, status: res.status, error: '응답에 텍스트가 없습니다.' };
+    return { ok: true, model: modelId, served: (j && j.modelVersion) || modelId, latency_ms: ms, status: res.status, reply: String(txt).trim().slice(0, 40), error: '' };
+  };
+
   LlmClient.generateText = async function (model, prompt, opts) {
     opts = opts || {};
     var timeoutMs = opts.timeoutMs || 60000;
@@ -250,7 +276,7 @@
     var modelId = _normModelId(model) || DEFAULT_MODEL;
     var res = await _generateOnce(modelId, prompt, key, timeoutMs);
 
-    if (!res.ok && res.status === 404) {
+    if (!res.ok && res.status === 404 && !opts.noFallback) {
       var lr = await _listModelsRaw(key);
       var fallback = null;
       if (lr.ok) {
@@ -281,6 +307,7 @@
       return null;
     }
     LlmClient.lastModelUsed = modelId;
+    LlmClient.lastModelVersion = j.modelVersion || modelId;
     return txt;
   };
 

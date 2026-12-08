@@ -110,7 +110,7 @@ test('Gemini API key: missing key message, verify+save via stub, never returned,
   assert.equal(r.data.source, 'gemini_api');
   assert.equal(r.data.api_model_count, 2);
   assert.deepEqual(r.data.models.filter((m) => m.verified === true).map((m) => m.id).sort(), ['gemini-2.5-flash', 'gemini-2.5-pro']);
-  assert.ok(r.data.models.some((m) => m.id === 'gemini-flash-latest' && m.verified === false), 'presets stay selectable, flagged unverified');
+  assert.ok(!r.data.models.some((m) => m.id === 'gemini-flash-latest'), 'only models usable with this API key are listed (presets not in the key list are hidden)');
   assert.equal(r.data.effective_model, 'gemini-2.5-flash');
 
   // Gemini version selection: choose a preset, effective model follows; unavailable choice is auto-substituted
@@ -126,6 +126,7 @@ test('Gemini API key: missing key message, verify+save via stub, never returned,
 
   // Model test route (stubbed generateText)
   ctx.LlmClient.generateText = async (model) => { ctx.LlmClient.lastModelUsed = model; return '정상'; };
+  ctx.LlmClient.probeModel = async (model) => ({ ok: true, model, served: model, latency_ms: 10, status: 200, reply: '정상' });
   r = await call(ctx, 'POST', '/api/settings/llm-test', { model: 'gemini-2.5-pro' });
   assert.equal(r.status, 200);
   assert.equal(r.data.ok, true);

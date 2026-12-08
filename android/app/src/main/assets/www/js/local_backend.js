@@ -205,7 +205,15 @@
     var chosen = (s.llm_model || '').trim() || LS().DEFAULT_LLM_MODEL;
     var apiIds = (s.api_models && s.api_models.length) ? s.api_models.slice() : null;
     if (!apiIds) return chosen;
-    if (apiIds.indexOf(chosen) >= 0 || (s.custom_model_ids || []).indexOf(chosen) >= 0) return chosen;
+    var checks = s.model_checks || {};
+    var chosenOk = !(checks[chosen] && checks[chosen].ok === false);
+    if (chosenOk && (apiIds.indexOf(chosen) >= 0 || (s.custom_model_ids || []).indexOf(chosen) >= 0)) return chosen;
+    // 선택 모델이 실제 호출 테스트에서 실패했으면, 응답이 확인된 모델 중 선호 순서대로 대체
+    var okIds = apiIds.filter(function (id) { return checks[id] && checks[id].ok; });
+    if (okIds.length) {
+      var prefOk = [LS().DEFAULT_LLM_MODEL, 'gemini-flash-latest', 'gemini-3.8-flash'].find(function (id) { return okIds.indexOf(id) >= 0; });
+      return prefOk || okIds.find(function (id) { return /flash/.test(id) && !/lite/.test(id); }) || okIds[0];
+    }
     var llm = LLM();
     if (llm && typeof llm.resolveModel === 'function') {
       try { return llm.resolveModel(chosen, apiIds.map(function (id) { return { id: id }; })) || chosen; } catch (e) { /* fall through */ }
@@ -1288,9 +1296,67 @@
   // ---------------------------------------------------------------------------
   // Settings
   // ---------------------------------------------------------------------------
+  // 모델 ID → 화면 그룹 · 정렬 순서
+  function modelGroup(id) {
+    var m = String(id || '');
+    if (/-latest$/.test(m)) return { g: '⭐ 추천 · 항상 최신 버전 자동 연결', o: 0 };
+    if (/^gemini-4/.test(m)) return { g: '🆕 Gemini 4', o: 1 };
+    var v = m.match(/^gemini-(\d+(?:\.\d+)?)/);
+    var major = v ? parseFloat(v[1]) : 0;
+    if (/^gemma/.test(m)) return { g: '🧩 Gemma (오픈 모델)', o: 7 };
+    if (major >= 3) {
+      if (/pro/.test(m)) return { g: 'Gemini 3 · Pro (심층 분석)', o: 3 };
+      if (/lite/.test(m)) return { g: 'Gemini 3 · Flash-Lite (경량·빠름)', o: 4 };
+      return { g: 'Gemini 3 · Flash (권장 균형)', o: 2 };
+    }
+    if (major > 0) return { g: '이전 세대 (Gemini 2.x)', o: 6 };
+    return { g: '기타', o: 8 };
+  }
+  function modelVersionNum(id) {
+    var v = String(id || '').match(/-(\d+(?:\.\d+)?)/);
+    return v ? parseFloat(v[1]) : 0;
+  }
+
   function ensureActiveModelListed(s) {
     var presets = clone(LS().DEFAULT_MODELS);
     var apiIds = (s.api_models && s.api_models.length) ? s.api_models : [];
+    var checks = s.model_checks || {};
+    var llmc = LLM();
+    var isText = function (id) { return !llmc || typeof llmc.isTextModel !== 'function' || llmc.isTextModel(id); };
+    if (apiIds.length) {
+      // API Key로 확인된 목록이 있으면: 그 목록의 '텍스트 분석 가능' 모델만 보여준다 (+ 직접 추가 모델)
+      var presetById = {};
+      presets.forEach(function (p) { presetById[p.id] = p; });
+      var apiMeta = {};
+      (Array.isArray(s.available_models) ? s.available_models : []).forEach(function (m) { if (m && m.id) apiMeta[m.id] = m; });
+      var list = [];
+      var seen = {};
+      apiIds.filter(isText).forEach(function (id) {
+        var p = presetById[id] || apiMeta[id] || {};
+        var grp = modelGroup(id);
+        list.push({ id: id, label: p.label || id, description: p.description || '', group: grp.g, _o: grp.o, verified: true });
+        seen[id] = true;
+      });
+      (s.custom_model_ids || []).forEach(function (id) {
+        if (seen[id]) return;
+        var p = apiMeta[id] || {};
+        list.push({ id: id, label: p.label || id, description: p.description || '사용자가 직접 추가한 모델', group: '✏️ 직접 추가한 모델', _o: 9, verified: null });
+        seen[id] = true;
+      });
+      if (s.llm_model && !seen[s.llm_model]) {
+        list.push({ id: s.llm_model, label: s.llm_model, description: '내 API Key 목록에 없는 모델입니다. 다른 모델을 선택해 주세요.', group: '⛔ 내 API Key로 사용할 수 없는 모델', _o: 10, verified: false });
+      }
+      list.forEach(function (m) {
+        var c = checks[m.id];
+        if (c) {
+          m.check = { ok: !!c.ok, latency_ms: c.latency_ms || 0, served: c.served || '', error: c.error || '', at: c.at || '' };
+          if (c.ok === false) { m.group = '⛔ 호출 테스트 실패 (선택 불가)'; m._o = 11; }
+        }
+      });
+      list.sort(function (a, b) { return a._o - b._o || modelVersionNum(b.id) - modelVersionNum(a.id) || a.id.localeCompare(b.id); });
+      list.forEach(function (m) { delete m._o; });
+      return list;
+    }
     var byId = {};
     var models = [];
     presets.forEach(function (m) { byId[m.id] = m; models.push(m); });
@@ -1451,6 +1517,13 @@
     });
     if (!clean.length) return ensureActiveModelListed(s);
     s.api_models = clean.map(function (m) { return m.id; });
+    // 목록이 바뀌면 그 목록에 없는 모델의 예전 호출 결과는 버린다
+    var prevChecks = s.model_checks || {};
+    s.model_checks = {};
+    s.api_models.forEach(function (id) { if (prevChecks[id]) s.model_checks[id] = prevChecks[id]; });
+    var llmc = LLM();
+    var textClean = clean.filter(function (m) { return !llmc || typeof llmc.isTextModel !== 'function' || llmc.isTextModel(m.id); });
+    if (textClean.length) clean = textClean;
     var known = {};
     (s.available_models || []).forEach(function (m) { if (m && m.id) known[m.id] = true; });
     var merged = (s.available_models || []).slice();
@@ -1463,6 +1536,41 @@
     return ensureActiveModelListed(s);
   }
 
+  // 🧪 내 API Key의 텍스트 모델 전체를 실제로 한 번씩 호출해서 '정말 쓸 수 있는지' 확인
+  async function apiCheckAllLlmModels() {
+    var s = settings();
+    var llm = LLM();
+    if (!llm || typeof llm.probeModel !== 'function') throw new HttpError(503, 'LLM 모듈이 로드되지 않았습니다.');
+    if (!hasApiKey()) throw new HttpError(400, 'Gemini API Key를 먼저 저장해 주세요.');
+    if (!s.api_models || !s.api_models.length) {
+      var listed = [];
+      try { listed = (await llm.listModels()) || []; } catch (e) { listed = []; }
+      if (!listed.length) throw new HttpError(502, '모델 목록을 불러오지 못했습니다: ' + (llm.lastError || '네트워크 또는 API Key를 확인해 주세요.'));
+      applyModelList(listed);
+    }
+    var ids = s.api_models.filter(function (id) { return typeof llm.isTextModel !== 'function' || llm.isTextModel(id); });
+    var results = {};
+    var queue = ids.slice();
+    async function worker() {
+      while (queue.length) {
+        var id = queue.shift();
+        var r;
+        try { r = await llm.probeModel(id, { timeoutMs: 30000 }); } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
+        results[id] = { ok: !!r.ok, latency_ms: r.latency_ms || 0, served: r.served || '', error: r.ok ? '' : String(r.error || '').slice(0, 160), at: nowStr() };
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    s.model_checks = Object.assign({}, s.model_checks || {}, results);
+    var okCount = ids.filter(function (id) { return results[id] && results[id].ok; }).length;
+    var chosenFailed = results[s.llm_model] && results[s.llm_model].ok === false;
+    LS().commit();
+    return {
+      status: 'checked', tested: ids.length, ok_count: okCount, fail_count: ids.length - okCount,
+      llm_model: s.llm_model, effective_model: effectiveModel(), chosen_failed: !!chosenFailed,
+      models: clone(ensureActiveModelListed(s)),
+    };
+  }
+
   async function apiTestLlmModel(_p, _q, b) {
     var s = settings();
     var model = (b && b.model ? String(b.model) : '').trim() || effectiveModel();
@@ -1470,6 +1578,15 @@
     if (!llm || typeof llm.generateText !== 'function') throw new HttpError(503, 'LLM 모듈이 로드되지 않았습니다.');
     if (!hasApiKey()) {
       return { ok: false, model: model, error_code: 'NO_API_KEY', message: 'Gemini API Key가 설정되지 않았습니다. 위에서 키를 먼저 저장해 주세요.' };
+    }
+    if (typeof llm.probeModel === 'function') {
+      var pr = await llm.probeModel(model, { timeoutMs: 45000 });
+      s.model_checks = s.model_checks || {};
+      s.model_checks[model] = { ok: !!pr.ok, latency_ms: pr.latency_ms || 0, served: pr.served || '', error: pr.ok ? '' : String(pr.error || '').slice(0, 160), at: nowStr() };
+      LS().commit();
+      if (!pr.ok) return { ok: false, model: model, model_used: model, latency_ms: pr.latency_ms, error_code: 'HTTP_' + (pr.status || 0), message: pr.error || '응답을 받지 못했습니다.' };
+      var servedNote = pr.served && pr.served !== model ? (' (실제 응답 모델: ' + pr.served + ')') : '';
+      return { ok: true, model: model, model_used: model, served: pr.served, latency_ms: pr.latency_ms, reply: pr.reply, message: model + ' 모델이 정상 응답했습니다' + servedNote + '.' };
     }
     var t0 = Date.now();
     var reply = null;
@@ -2063,6 +2180,7 @@
     ['DELETE', '^/api/settings/api-key$', apiDeleteApiKey],
     ['GET', '^/api/settings/llm-models$', apiListLlmModels],
     ['POST', '^/api/settings/llm-test$', apiTestLlmModel],
+    ['POST', '^/api/settings/llm-check-all$', apiCheckAllLlmModels],
     ['POST', '^/api/stocks/ask$', apiAskStock],
     ['POST', '^/api/stocks/analyze$', apiAnalyzeStock],
     ['GET', '^/api/movers/reasons$', apiMoverReasons],
