@@ -118,7 +118,8 @@ public class MainActivity extends AppCompatActivity {
         s.setAllowFileAccessFromFileURLs(true);
         s.setAllowUniversalAccessFromFileURLs(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        s.setTextZoom(100);
+        // 설정 > 🔠 화면 글자 크기 (저장된 배율을 시작할 때 바로 적용해 깜빡임 방지)
+        s.setTextZoom(getSharedPreferences("krx_ui_prefs", MODE_PRIVATE).getInt("text_zoom", 100));
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setSupportZoom(false);

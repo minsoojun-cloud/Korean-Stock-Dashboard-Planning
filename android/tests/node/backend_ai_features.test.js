@@ -85,3 +85,72 @@ test('mover reasons: detects |change| >= threshold and explains via news (rule) 
   assert.equal(llmUp.reason, '대규모 수주 공시로 급등');
   assert.equal(r.data.movers.find((m) => m.ticker === down).category, '실적');
 });
+
+function synthBars(n, start) {
+  const bars = [];
+  let p = start;
+  const d0 = Date.UTC(2026, 0, 2);
+  for (let i = 0; i < n; i++) {
+    p = p * (1 + Math.sin(i / 9) * 0.01 + 0.0015);
+    const dt = new Date(d0 + i * 86400000 * 1.4);
+    const ds = dt.toISOString().slice(0, 10).replace(/-/g, '');
+    bars.push({ date: ds, open: p * 0.995, high: p * 1.02, low: p * 0.98, close: p, volume: 100000 + (i % 7) * 5000 });
+  }
+  return bars;
+}
+
+test('stock AI analyses: technical / news / scenarios (rule fallback and LLM)', async () => {
+  const { ctx } = await seededContext({ noNetwork: true });
+  const h = ctx.LocalStore.state().holdings.find((x) => x.quantity > 0);
+  stubMarket(ctx, { [h.ticker]: 2.0 });
+  const bars = synthBars(250, 8000);
+  ctx.MarketService.getCachedChartBars = () => bars;
+  const body = (kind) => ({ ticker: h.ticker, name: h.name, holding_id: h.id, kind });
+
+  let r = await call(ctx, 'POST', '/api/stocks/analyze', body('bogus'));
+  assert.equal(r.status, 400);
+
+  r = await call(ctx, 'POST', '/api/stocks/analyze', body('technical'));
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.source, 'rule');
+  assert.match(r.data.question, /일봉과 주봉으로 분석해 줘/);
+  assert.match(r.data.answer, /종합 신호/);
+  assert.match(r.data.answer, /주봉/);
+
+  r = await call(ctx, 'POST', '/api/stocks/analyze', body('news'));
+  assert.equal(r.data.source, 'rule');
+  assert.match(r.data.question, /최신 뉴스를 요약/);
+  assert.match(r.data.answer, /예상 가격 범위/);
+  assert.match(r.data.answer, /추천 포지션/);
+
+  r = await call(ctx, 'POST', '/api/stocks/analyze', body('scenarios'));
+  assert.equal(r.data.source, 'rule');
+  assert.match(r.data.question, /매매 시나리오 5가지/);
+  assert.equal(r.data.scenarios.length, 5);
+  for (const sc of r.data.scenarios) {
+    assert.ok(sc.entry > 0 && sc.target > 0 && sc.stop > 0, JSON.stringify(sc));
+    assert.ok(sc.stop < sc.entry, 'stop below entry');
+    assert.ok(typeof sc.risk_reward === 'number');
+  }
+
+  ctx.LlmClient.setApiKey(FAKE_KEY);
+  let seen = '';
+  ctx.LlmClient.generateJson = async (m, prompt) => {
+    seen = prompt; ctx.LlmClient.lastModelUsed = m;
+    return { market_view: '시장 강세', summary: '분할 접근', scenarios: [
+      { title: '돌파 매수', type: '돌파', probability: '높음', entry: 10000, target: 12000, stop: 9500, rationale: '거래량 동반 돌파' },
+      { title: '눌림 매수', type: '눌림목', probability: '중간', entry: 9600, target: 10800, stop: 9200, rationale: '20일선 지지' },
+    ] };
+  };
+  r = await call(ctx, 'POST', '/api/stocks/analyze', body('scenarios'));
+  assert.equal(r.data.source, 'llm');
+  assert.equal(r.data.scenarios[0].risk_reward, 4);
+  assert.match(seen, /기술적지표/);
+  assert.match(seen, /weekly/);
+
+  ctx.LlmClient.generateText = async (m) => { ctx.LlmClient.lastModelUsed = m; return '## 종합 신호: 보유'; };
+  r = await call(ctx, 'POST', '/api/stocks/analyze', body('technical'));
+  assert.equal(r.data.source, 'llm');
+  assert.match(r.data.answer, /보유/);
+  assert.ok(!JSON.stringify(r.data).includes(FAKE_KEY));
+});

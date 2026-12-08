@@ -12,6 +12,7 @@
  *   GET  /api/settings/llm-models
  *   POST /api/settings/llm-test
  *   POST /api/stocks/ask
+ *   POST /api/stocks/analyze
  *   GET  /api/movers/reasons
  *   POST /api/data/import  {json, mode:'replace'|'merge'}
  *   GET  /api/data/export
@@ -1629,6 +1630,205 @@
     };
   }
 
+
+  // ---------------------------------------------------------------------------
+  // 🤖 종목 AI 분석 프리셋 (일봉·주봉 기술적 분석 / 뉴스 매매 의미 / 매매 시나리오 5가지)
+  // ---------------------------------------------------------------------------
+  var ANALYSIS_PROMPTS = {
+    technical: function (n, t) { return n + '(' + t + ')를 일봉과 주봉으로 분석해 줘. 지지선과 저항선, 추세선, 이동평균선, 모멘텀 지표를 짚어 줘. 각 지표의 해석을 바탕으로 매수·보유·매도 중 어떤 신호인지 단계별로 설명해 줘.'; },
+    news: function (n, t) { return n + '(' + t + ')와 관련 업종의 최신 뉴스를 요약하고 매매에 어떤 의미가 있는지 설명해 줘. 예상되는 단기·장기 영향, 가격이 움직일 수 있는 범위, 추천 포지션을 알려 줘.'; },
+    scenarios: function (n, t) { return '오늘 시장을 살펴보고 ' + n + '(' + t + ')에서 성공 가능성이 높은 매매 시나리오 5가지를 제시해 줘. 각각의 진입가, 청산 목표가, 손절가, 손익비를 알려 줘. 기술적 지표와 펀더멘털을 바탕으로 각 시나리오의 근거도 설명해 줘.'; },
+  };
+
+  function toWeeklyBars(bars) {
+    var out = [];
+    var cur = null;
+    bars.forEach(function (b) {
+      var d = String(b.date || '');
+      if (!/^\d{8}$/.test(d)) return;
+      var dt = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)));
+      var monday = new Date(dt.getTime() - ((dt.getUTCDay() + 6) % 7) * 86400000);
+      var key = monday.toISOString().slice(0, 10);
+      if (!cur || cur.key !== key) {
+        cur = { key: key, date: d, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume };
+        out.push(cur);
+      } else {
+        cur.high = Math.max(cur.high, b.high); cur.low = Math.min(cur.low, b.low);
+        cur.close = b.close; cur.volume += b.volume; cur.date = d;
+      }
+    });
+    return out;
+  }
+
+  function stochastic(bars, n) {
+    if (bars.length < n) return null;
+    var w = bars.slice(-n);
+    var hi = Math.max.apply(null, w.map(function (b) { return b.high; }));
+    var lo = Math.min.apply(null, w.map(function (b) { return b.low; }));
+    return hi > lo ? Math.round((w[w.length - 1].close - lo) / (hi - lo) * 1000) / 10 : 50;
+  }
+
+  function swingLevels(bars, lookback) {
+    var w = bars.slice(-lookback);
+    var highs = [], lows = [];
+    for (var i = 2; i < w.length - 2; i++) {
+      var b = w[i];
+      if (b.high >= w[i - 1].high && b.high >= w[i - 2].high && b.high >= w[i + 1].high && b.high >= w[i + 2].high) highs.push(Math.round(b.high));
+      if (b.low <= w[i - 1].low && b.low <= w[i - 2].low && b.low <= w[i + 1].low && b.low <= w[i + 2].low) lows.push(Math.round(b.low));
+    }
+    return { recent_swing_highs: highs.slice(-4), recent_swing_lows: lows.slice(-4) };
+  }
+
+  function trendSlope(closes, n) {
+    var w = closes.slice(-n);
+    if (w.length < 5) return null;
+    var m = w.length, sx = 0, sy = 0, sxy = 0, sxx = 0;
+    w.forEach(function (y, x) { sx += x; sy += y; sxy += x * y; sxx += x * x; });
+    var slope = (m * sxy - sx * sy) / (m * sxx - sx * sx);
+    var mean = sy / m;
+    return Math.round(slope / mean * 10000) / 100; // %/봉
+  }
+
+  function technicalPack(bars, cur, valuation) {
+    var AR = root.AnalystReport;
+    var daily = AR && AR.computeTechnicals ? AR.computeTechnicals(bars, cur, valuation || {}) : {};
+    var wbars = toWeeklyBars(bars);
+    var weekly = AR && AR.computeTechnicals && wbars.length > 5 ? AR.computeTechnicals(wbars, cur, valuation || {}) : {};
+    if (weekly && weekly.alignment === '판단 불가' && weekly.ma5 && weekly.ma20) {
+      weekly.alignment = weekly.ma5 > weekly.ma20 ? '단기 정배열 (5주 > 20주)' : '단기 역배열 (5주 < 20주)';
+    }
+    var closes = bars.map(function (b) { return b.close; });
+    var wcloses = wbars.map(function (b) { return b.close; });
+    return {
+      daily: Object.assign({}, daily, { stochastic_k14: stochastic(bars, 14), trend_slope_20d_pct_per_day: trendSlope(closes, 20), trend_slope_60d_pct_per_day: trendSlope(closes, 60) }, swingLevels(bars, 60)),
+      weekly: Object.assign({}, weekly, { note: '주봉 기준 ma5/ma20/ma60 = 5·20·60주 이동평균', stochastic_k14: stochastic(wbars, 14), trend_slope_13w_pct_per_week: trendSlope(wcloses, 13), weeks: wbars.length }, swingLevels(wbars, 40)),
+    };
+  }
+
+  function tick(v) { var pe = PE(); return pe && pe.roundKrxTick ? pe.roundKrxTick(v) : Math.round(v); }
+
+  function ruleScenarios(cur, tech, vp) {
+    var d = tech.daily || {};
+    var atr = Number(d.atr) || cur * 0.03;
+    var sup = (vp && vp.support_zone) || {}, res = (vp && vp.resistance_zone) || {};
+    var supTop = Number(sup.price_max) || cur * 0.95, supLow = Number(sup.price_min) || cur * 0.92;
+    var resMid = Number(res.price_mid) > cur ? Number(res.price_mid) : cur + 2.5 * atr;
+    var resTop = Number(res.price_max) > cur ? Number(res.price_max) : cur + 2 * atr;
+    var ma20 = Number(d.ma20) || cur;
+    var hi52 = Number(d.high_52w) || cur * 1.2;
+    var mk = function (title, type, entry, target, stop, why) {
+      // 롱 시나리오 정합성: 손절가 < 진입가 < 목표가
+      if (!(stop < entry)) stop = entry - 1.5 * atr;
+      if (!(target > entry)) target = entry + 2 * atr;
+      entry = tick(entry); target = tick(target); stop = tick(stop);
+      return { title: title, type: type, entry: entry, target: target, stop: stop, risk_reward: entry > stop ? Math.round((target - entry) / (entry - stop) * 100) / 100 : null, rationale: why };
+    };
+    return [
+      mk('지지 매물대 눌림 매수', '눌림목', Math.min(cur, supTop), resMid, supLow * 0.98, '하단 핵심 지지 매물대(' + Math.round(supLow).toLocaleString() + '~' + Math.round(supTop).toLocaleString() + '원) 부근 분할 매수, 이탈 시 손절'),
+      mk('20일선 지지 확인 매수', '추세 눌림', Math.min(cur, ma20 * 1.005), cur + 2 * atr, ma20 - 1.2 * atr, '20일 이동평균(' + Math.round(ma20).toLocaleString() + '원) 지지 확인 후 진입, ATR 기반 손절'),
+      mk('저항 매물대 돌파 매수', '돌파', resTop * 1.01, resTop * 1.01 + 2.5 * atr, resTop * 1.01 - 1.5 * atr, '상단 저항 매물대 거래량 동반 돌파 시에만 진입'),
+      mk('박스권 단기 매매', '단기 스윙', cur - 0.5 * atr, cur + 1.2 * atr, cur - 1.5 * atr, '일평균 변동폭(ATR ' + Math.round(atr).toLocaleString() + '원) 안에서 짧게 대응'),
+      mk('추세 추종 분할 매수', '추세 추종', cur, Math.max(hi52, cur + 3 * atr), Math.max(cur * 0.9, cur - 2.5 * atr), '-10% 원칙 손절을 지키며 52주 고점(' + Math.round(hi52).toLocaleString() + '원)까지 추세 홀딩'),
+    ];
+  }
+
+  function ruleTechnicalText(name, cur, tech, vp) {
+    var d = tech.daily || {}, w = tech.weekly || {};
+    var score = 0, lines = [];
+    var sig = function (cond, up, down) { if (cond === true) { score++; return up; } if (cond === false) { score--; return down; } return '판단 보류'; };
+    lines.push('## 1. 이동평균선');
+    lines.push('• 일봉: ' + (d.alignment || '-') + ' (5일 ' + (d.ma5 || '-') + ' / 20일 ' + (d.ma20 || '-') + ' / 60일 ' + (d.ma60 || '-') + ') → ' + sig(d.ma20 ? cur >= d.ma20 : null, '20일선 위 (긍정)', '20일선 아래 (부정)'));
+    lines.push('• 주봉: ' + (w.alignment || '-') + ' (5주 ' + (w.ma5 || '-') + ' / 20주 ' + (w.ma20 || '-') + ') → ' + sig(w.ma20 ? cur >= w.ma20 : null, '20주선 위 (중기 상승)', '20주선 아래 (중기 약세)'));
+    lines.push('## 2. 지지선 · 저항선');
+    lines.push('• 지지: 매물대 ' + ((vp.support_zone || {}).price_min || '-') + '~' + ((vp.support_zone || {}).price_max || '-') + '원, 최근 저점 ' + (d.recent_swing_lows || []).join(', '));
+    lines.push('• 저항: ' + (vp.is_blue_sky ? '상단 매물 공백(신고가권)' : ((vp.resistance_zone || {}).price_min || '-') + '~' + ((vp.resistance_zone || {}).price_max || '-') + '원') + ', 최근 고점 ' + (d.recent_swing_highs || []).join(', '));
+    lines.push('## 3. 추세선');
+    lines.push('• 20일 추세 기울기 ' + d.trend_slope_20d_pct_per_day + '%/일, 60일 ' + d.trend_slope_60d_pct_per_day + '%/일, 주봉 13주 ' + w.trend_slope_13w_pct_per_week + '%/주 → ' + sig(d.trend_slope_20d_pct_per_day == null ? null : d.trend_slope_20d_pct_per_day > 0, '단기 상승 추세', '단기 하락 추세'));
+    lines.push('## 4. 모멘텀');
+    lines.push('• RSI(14) 일 ' + d.rsi14 + ' / 주 ' + w.rsi14 + ' → ' + sig(d.rsi14 == null ? null : (d.rsi14 > 70 ? false : d.rsi14 >= 45), '모멘텀 양호', d.rsi14 > 70 ? '과열 주의' : '모멘텀 약함'));
+    lines.push('• MACD 히스토그램 ' + d.macd_hist + ' → ' + sig(d.macd_hist == null ? null : d.macd_hist > 0, '매수 우위', '매도 우위'));
+    lines.push('• 스토캐스틱 %K(14) ' + d.stochastic_k14 + ' · 볼린저 위치 ' + d.bb_position_pct + '%');
+    var verdict = score >= 2 ? '매수(분할) 우위' : (score <= -2 ? '매도·비중 축소 우위' : '보유(관망) 우위');
+    lines.push('## 5. 종합 신호: ' + verdict + ' (점수 ' + score + ')');
+    lines.push('※ Gemini API Key가 없어 지표 계산 결과만 표시했습니다. 키를 설정하면 AI가 단계별로 해석해 드립니다.');
+    return lines.join('\n');
+  }
+
+  function ruleNewsText(name, cur, news, tech) {
+    var d = tech.daily || {};
+    var atr = Number(d.atr) || cur * 0.03;
+    var AR = root.AnalystReport;
+    var ns = AR && AR.summarizeNews ? AR.summarizeNews(news, {}) : { items: [] };
+    var lines = ['## 최신 뉴스 요약'];
+    (ns.items || []).slice(0, 6).forEach(function (n) { lines.push('• [' + n.sentiment + '] ' + n.title + ' (' + (n.press || '') + ')'); });
+    if (!(ns.items || []).length) lines.push('• 최근 관련 뉴스가 없습니다.');
+    lines.push('## 예상 가격 범위 (변동성 ATR 기준)');
+    lines.push('• 단기(1주): ' + tick(cur - atr * 2.2).toLocaleString() + ' ~ ' + tick(cur + atr * 2.2).toLocaleString() + '원');
+    lines.push('• 중기(1개월): ' + tick(cur - atr * 4.5).toLocaleString() + ' ~ ' + tick(cur + atr * 4.5).toLocaleString() + '원');
+    var tone = (ns.positive || 0) - (ns.negative || 0);
+    lines.push('## 추천 포지션: ' + (tone > 0 ? '보유 · 눌림 시 분할 매수' : tone < 0 ? '비중 축소 · 손절선 엄수' : '관망 · 추가 뉴스 확인'));
+    lines.push('※ Gemini API Key가 없어 뉴스 키워드 기반으로 표시했습니다. 키를 설정하면 AI가 단기·장기 영향을 분석해 드립니다.');
+    return lines.join('\n');
+  }
+
+  async function apiAnalyzeStock(_p, _q, b) {
+    var ticker = vStr(b, 'ticker', { required: true }).trim();
+    var name = vStr(b, 'name', { dflt: ticker }).trim() || ticker;
+    var kind = vStr(b, 'kind', { required: true }).trim();
+    if (!ANALYSIS_PROMPTS[kind]) throw new HttpError(400, '지원하지 않는 분석 종류입니다.');
+    var holdingId = b && b.holding_id ? Number(b.holding_id) : null;
+    var watchlistId = b && b.watchlist_id ? Number(b.watchlist_id) : null;
+    var question = ANALYSIS_PROMPTS[kind](name, ticker);
+    var built = await buildStockContext(ticker, name, holdingId, watchlistId);
+    var ms = MS();
+    var cur = Number(built.ctx.현재가 || 0);
+    var bars = ms && ms.getCachedChartBars ? (ms.getCachedChartBars(ticker) || []) : [];
+    if (!(cur > 0) && bars.length) cur = Number(bars[bars.length - 1].close) || 0;
+    if (!(cur > 0)) {
+      var hh = LS().state().holdings.find(function (x) { return x.ticker === ticker; });
+      cur = hh ? Number(hh.buy_price) : 0;
+    }
+    if (cur > 0) built.ctx.현재가 = cur;
+    var vp = {};
+    try { vp = ms ? await ms.fetchStockVolumeProfile(ticker, cur, false) : {}; } catch (e) { vp = {}; }
+    var tech = technicalPack(bars, cur, (built.ctx.밸류에이션 && { high_52w: built.ctx.밸류에이션['52주최고'], low_52w: built.ctx.밸류에이션['52주최저'] }) || {});
+    var base = { ok: true, kind: kind, ticker: ticker, name: name, question: question };
+    var model = effectiveModel();
+    var llm = LLM();
+    var dataJson = JSON.stringify(Object.assign({}, built.ctx, { 기술적지표: tech }));
+    var guide = '당신은 한국 주식 전문 애널리스트입니다. 아래 [데이터]만 근거로 한국어 존댓말로 답하세요. 데이터에 없는 사실은 추측하지 마세요. 특정 인물 이름은 언급하지 마세요. 원칙: -10% 기계적 손절, 물타기 금지, 추세 홀딩 후 분할 익절. 가격은 원 단위 숫자로 쓰세요. 마크다운 제목(##)과 bullet(•)을 사용하고, 마지막 줄에 "※ 참고용 분석이며 투자 판단의 책임은 본인에게 있습니다."를 붙이세요.\n';
+    if (!hasApiKey()) {
+      if (kind === 'technical') return Object.assign(base, { source: 'rule', answer: ruleTechnicalText(name, cur, tech, vp), notice: NO_KEY_MESSAGE });
+      if (kind === 'news') return Object.assign(base, { source: 'rule', answer: ruleNewsText(name, cur, built.news, tech), notice: NO_KEY_MESSAGE });
+      return Object.assign(base, { source: 'rule', scenarios: ruleScenarios(cur, tech, vp), answer: '지지·저항 매물대, 이동평균, ATR(변동폭)으로 계산한 기본 시나리오입니다. Gemini API Key를 설정하면 시장 상황과 펀더멘털까지 반영한 AI 시나리오를 제시합니다.', notice: NO_KEY_MESSAGE });
+    }
+    var t0 = Date.now();
+    if (kind === 'scenarios') {
+      var prompt = guide + '[요청] ' + question + '\n공매도는 제외하고 매수(롱) 시나리오만 제시하세요. 현재가 ' + cur + '원 기준으로 현실적인 가격을 쓰세요.\n[데이터]\n' + dataJson +
+        '\n반드시 JSON으로만 답하세요: {"market_view":"오늘 시장·종목 상황 2문장","scenarios":[{"title":"시나리오 이름","type":"돌파|눌림목|추세추종|박스권|반등","probability":"높음|중간","entry":0,"target":0,"stop":0,"rationale":"기술적+펀더멘털 근거 2문장"}],"summary":"종합 조언 1~2문장"}';
+      var obj = null;
+      try { obj = await llm.generateJson(model, prompt, { timeoutMs: 90000 }); } catch (e) { obj = null; }
+      if (obj && Array.isArray(obj.scenarios) && obj.scenarios.length) {
+        var sc = obj.scenarios.slice(0, 5).map(function (x) {
+          var e = tick(Number(x.entry) || cur), tg = tick(Number(x.target) || cur), st2 = tick(Number(x.stop) || cur * 0.9);
+          return { title: String(x.title || ''), type: String(x.type || ''), probability: String(x.probability || ''), entry: e, target: tg, stop: st2,
+            risk_reward: e > st2 ? Math.round((tg - e) / (e - st2) * 100) / 100 : null, rationale: String(x.rationale || '') };
+        });
+        return Object.assign(base, { source: 'llm', scenarios: sc, answer: String(obj.market_view || '') + (obj.summary ? '\n\n💡 ' + obj.summary : '') + '\n\n※ 참고용 분석이며 투자 판단의 책임은 본인에게 있습니다.', model_used: llm.lastModelUsed || model, latency_ms: Date.now() - t0 });
+      }
+      return Object.assign(base, { source: 'rule', scenarios: ruleScenarios(cur, tech, vp), answer: 'AI 응답을 받지 못해 기본 시나리오를 표시합니다' + (llm.lastError ? ' (' + llm.lastError + ')' : '') + '.', notice: llm.lastError || '' });
+    }
+    var extra = kind === 'technical'
+      ? '일봉과 주봉을 구분해서 ①이동평균선 ②지지선·저항선 ③추세선 ④모멘텀(RSI·MACD·스토캐스틱) 순서로 해석하고, 마지막에 "종합 신호: 매수/보유/매도" 를 단계별 근거와 함께 제시하세요. 1,500자 이내.'
+      : '①뉴스 요약(핵심 3~5개) ②매매 의미 ③단기(1~2주)·장기(6개월+) 영향 ④가격이 움직일 수 있는 범위(근거: ATR·52주 범위·매물대) ⑤추천 포지션(신규/보유자 구분) 순서로 답하세요. 1,500자 이내.';
+    var p2 = guide + '[요청] ' + question + '\n' + extra + '\n[데이터]\n' + dataJson;
+    var ans = null;
+    try { ans = await llm.generateText(model, p2, { timeoutMs: 90000 }); } catch (e) { ans = null; }
+    if (ans) return Object.assign(base, { source: 'llm', answer: String(ans).trim(), model_used: llm.lastModelUsed || model, latency_ms: Date.now() - t0 });
+    var fb = kind === 'technical' ? ruleTechnicalText(name, cur, tech, vp) : ruleNewsText(name, cur, built.news, tech);
+    return Object.assign(base, { source: 'rule', answer: fb, notice: 'AI 응답을 받지 못했습니다' + (llm.lastError ? ': ' + llm.lastError : '') });
+  }
+
   // ---------------------------------------------------------------------------
   // ⚡ 급등·급락 종목 원인 분석 (앱 실행 시)
   // ---------------------------------------------------------------------------
@@ -1864,6 +2064,7 @@
     ['GET', '^/api/settings/llm-models$', apiListLlmModels],
     ['POST', '^/api/settings/llm-test$', apiTestLlmModel],
     ['POST', '^/api/stocks/ask$', apiAskStock],
+    ['POST', '^/api/stocks/analyze$', apiAnalyzeStock],
     ['GET', '^/api/movers/reasons$', apiMoverReasons],
     ['GET', '^/api/data/export$', apiExportData],
     ['POST', '^/api/data/import$', apiImportData],

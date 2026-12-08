@@ -876,9 +876,10 @@
 
     /* 💬 종목 AI 질문 */
     .stock-chat { display: flex; flex-direction: column; gap: 10px; }
-    .stock-chat .chat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .stock-chat .chat-chips { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+    .stock-chat .chat-chip { white-space: nowrap; flex-shrink: 0; }
     .stock-chat .chat-chip { font-size: 12px; font-weight: 700; padding: 6px 11px; border-radius: 999px; border: 1px solid #c7d2fe; background: #eef2ff; color: #3730a3; cursor: pointer; }
-    .stock-chat .chat-log { display: flex; flex-direction: column; gap: 10px; max-height: 52vh; overflow-y: auto; padding: 2px; }
+    .stock-chat .chat-log { display: flex; flex-direction: column; gap: 10px; max-height: 68vh; overflow-y: auto; padding: 2px; }
     .stock-chat .chat-q { align-self: flex-end; max-width: 85%; background: #0f172a; color: #fff; padding: 9px 13px; border-radius: 14px 14px 4px 14px; font-size: 13px; white-space: pre-wrap; }
     .stock-chat .chat-a { align-self: flex-start; max-width: 95%; background: #f8fafc; border: 1px solid #e2e8f0; color: #0f172a; padding: 10px 13px; border-radius: 14px 14px 14px 4px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
     .stock-chat .chat-a.err { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
@@ -2412,6 +2413,13 @@
         </div>
       </div>
 
+      <!-- Section F: 🔠 화면 글자 크기 -->
+      <div style="background:#fff7ed;padding:16px;border-radius:12px;border:1px solid #fed7aa;margin-bottom:16px;">
+        <h3 style="font-size:14.5px;font-weight:800;color:#9a3412;">🔠 화면 글자 크기</h3>
+        <div style="font-size:12px;color:#9a3412;margin:4px 0 10px;">선택하면 바로 적용되고 이 기기에 저장됩니다.</div>
+        <div id="font-scale-options" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+      </div>
+
       <!-- Section E: 📲 앱 업데이트 (Google Play 자동 업데이트) -->
       <div style="background:#eef2ff;padding:16px;border-radius:12px;border:1px solid #c7d2fe;margin-bottom:16px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -3629,7 +3637,7 @@
             📓 매매일지 · 종목뉴스
           </button>
           <button type="button" class="detail-tab-btn" id="detail-tab-btn-ai" onclick="switchDetailModalTab('ai')">
-            💬 AI에게 질문
+            🤖 AI 분석 · 질문
           </button>
         </div>
 
@@ -4076,7 +4084,7 @@
                   📑 LLM 매수 타이밍 리포트
                 </button>
                 <button class="btn btn-outline btn-sm" onclick="openStockChatModal('${w.ticker}', '${w.name}', null, ${w.id})">
-                  💬 AI에게 질문
+                  🤖 AI 분석 · 질문
                 </button>
                 <button class="btn btn-primary btn-sm" onclick="convertWatchlistToHolding(${idx})">
                   🛒 보유 종목으로 매수 전환
@@ -4678,6 +4686,7 @@
 
       document.getElementById("modal-settings").classList.add("active");
       showAppVersion();
+      renderFontScaleOptions();
     }
 
     async function addCustomLlmModel() {
@@ -5114,26 +5123,96 @@
     const stockChatHistory = {};
     const STOCK_CHAT_PRESETS = ["오늘 주가가 움직인 이유는?", "지금 추가 매수해도 될까요?", "손절가와 목표가를 어떻게 잡을까요?", "이 종목의 핵심 리스크는?", "최근 실적은 어떤가요?"];
 
+    // 안전한 미니 마크다운 (## 제목, **굵게**, • / - 목록)
+    function renderMiniMarkdown(text) {
+      return escapeHtml(text || "").split("\n").map(line => {
+        let l = line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        if (/^#{1,4}\s+/.test(line)) return `<div style="font-weight:800;font-size:13.5px;color:#1e3a8a;margin:8px 0 2px;">${l.replace(/^#{1,4}\s+/, "")}</div>`;
+        if (/^\s*([-*•]|\d+[.)])\s+/.test(line)) return `<div style="padding-left:12px;text-indent:-10px;">${l.replace(/^\s*[-*]\s+/, "• ")}</div>`;
+        return l ? `<div>${l}</div>` : `<div style="height:6px;"></div>`;
+      }).join("");
+    }
+
+    function renderScenarioCards(list) {
+      return `<div style="display:flex;flex-direction:column;gap:7px;margin-top:8px;">` + (list || []).map((x, i) => `
+        <div style="background:#ffffff;border:1px solid #c7d2fe;border-radius:10px;padding:9px 11px;">
+          <div style="display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span style="font-weight:800;font-size:13px;color:#0f172a;">${i + 1}. ${escapeHtml(x.title)}</span>
+            <span style="font-size:10.5px;font-weight:800;color:#3730a3;background:#eef2ff;border-radius:999px;padding:2px 8px;">${escapeHtml(x.type || "")}${x.probability ? " · 성공 가능성 " + escapeHtml(x.probability) : ""}</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:6px;text-align:center;">
+            <div><div style="font-size:10px;color:#64748b;">진입가</div><div style="font-size:12.5px;font-weight:900;color:#0f172a;">${fmtKRW(x.entry)}</div></div>
+            <div><div style="font-size:10px;color:#64748b;">목표가</div><div style="font-size:12.5px;font-weight:900;color:#be123c;">${fmtKRW(x.target)}</div></div>
+            <div><div style="font-size:10px;color:#64748b;">손절가</div><div style="font-size:12.5px;font-weight:900;color:#1d4ed8;">${fmtKRW(x.stop)}</div></div>
+            <div><div style="font-size:10px;color:#64748b;">손익비</div><div style="font-size:12.5px;font-weight:900;color:${(x.risk_reward || 0) >= 2 ? "#059669" : "#b45309"};">${x.risk_reward != null ? x.risk_reward + " : 1" : "-"}</div></div>
+          </div>
+          <div style="font-size:11.5px;color:#334155;margin-top:6px;line-height:1.5;">📌 ${escapeHtml(x.rationale || "")}</div>
+        </div>`).join("") + `</div>`;
+    }
+
+    const STOCK_ANALYSES = [
+      { kind: "technical", icon: "📈", label: "일봉·주봉 기술적 분석", desc: "지지·저항·추세선·이동평균·모멘텀 → 매수/보유/매도" },
+      { kind: "news", icon: "📰", label: "최신 뉴스 요약 · 매매 의미", desc: "단기·장기 영향, 예상 가격 범위, 추천 포지션" },
+      { kind: "scenarios", icon: "🎯", label: "오늘의 매매 시나리오 5가지", desc: "진입가 · 목표가 · 손절가 · 손익비 · 근거" },
+    ];
+
     function renderStockChat(containerId) {
       const box = document.getElementById(containerId);
       if (!box) return;
       const ticker = box.dataset.ticker, name = box.dataset.name;
       const hist = stockChatHistory[ticker] || [];
+      const busy = hist.some(t => t.pending);
       const logHtml = hist.length ? hist.map(t => `
         <div class="chat-q">${escapeHtml(t.q)}</div>
-        ${t.pending ? `<div class="chat-a">⏳ 종목 데이터를 모아 AI가 분석하고 있습니다...</div>` :
-          `<div class="chat-a ${t.ok ? "" : "err"}">${escapeHtml(t.a)}${t.ok ? `<div class="chat-meta">🤖 ${escapeHtml(t.model || "")} · ${((t.ms || 0) / 1000).toFixed(1)}초${(t.sources || []).length ? " · 참고 뉴스: " + t.sources.map(x => escapeHtml(x.title)).slice(0, 2).join(" / ") : ""}</div>` : ""}</div>`}
-      `).join("") : `<div style="font-size:12.5px;color:#64748b;line-height:1.6;">📌 <strong>${escapeHtml(name)}</strong>의 현재가 · 차트 매물대 · 실적 · 최근 뉴스 · 내 보유 정보를 근거로 Gemini AI가 답변합니다. 아래 예시를 누르거나 직접 질문해 보세요.</div>`;
+        ${t.pending ? `<div class="chat-a">⏳ 종목 데이터를 모아 AI가 분석하고 있습니다... (최대 1분)</div>` :
+          `<div class="chat-a ${t.ok ? "" : "err"}" style="white-space:normal;">${t.ok ? renderMiniMarkdown(t.a) : escapeHtml(t.a)}${t.scenarios ? renderScenarioCards(t.scenarios) : ""}${t.ok ? `<div class="chat-meta">${t.source === "rule" ? "📐 규칙 기반 계산" : "🤖 " + escapeHtml(t.model || "")} ${t.ms ? "· " + (t.ms / 1000).toFixed(1) + "초" : ""}${(t.sources || []).length ? " · 참고 뉴스: " + t.sources.map(x => escapeHtml(x.title)).slice(0, 2).join(" / ") : ""}${t.notice ? "<br/>💡 " + escapeHtml(t.notice) : ""}</div>` : ""}</div>`}
+      `).join("") : `<div style="font-size:12.5px;color:#64748b;line-height:1.6;">📌 <strong>${escapeHtml(name)}</strong>의 현재가 · 일봉/주봉 차트 · 매물대 · 실적 · 최근 뉴스 · 내 보유 정보를 근거로 Gemini AI가 분석합니다. 위의 분석 버튼을 누르거나, 아래에 자유롭게 질문(프롬프트)을 입력하세요.</div>`;
       box.innerHTML = `
-        <div class="chat-chips">${STOCK_CHAT_PRESETS.map(p => `<button type="button" class="chat-chip" onclick="sendStockQuestion('${containerId}', ${JSON.stringify(p).replace(/"/g, "&quot;")})">${escapeHtml(p)}</button>`).join("")}</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${STOCK_ANALYSES.map(a => `
+            <button type="button" ${busy ? "disabled" : ""} onclick="runStockAnalysis('${containerId}', '${a.kind}')"
+              style="text-align:left;border:1.5px solid #c7d2fe;background:linear-gradient(135deg,#eef2ff 0%,#ffffff 100%);border-radius:11px;padding:9px 12px;cursor:pointer;font-family:inherit;">
+              <div style="font-size:13.5px;font-weight:800;color:#1e3a8a;">${a.icon} ${a.label}</div>
+              <div style="font-size:11px;color:#475569;margin-top:2px;">${a.desc}</div>
+            </button>`).join("")}
+        </div>
         <div class="chat-log" id="${containerId}-log">${logHtml}</div>
+        <div style="font-size:12px;font-weight:800;color:#0f172a;">✍️ 자유 질문 (프롬프트)</div>
+        <div class="chat-chips">${STOCK_CHAT_PRESETS.map(p => `<button type="button" class="chat-chip" onclick="sendStockQuestion('${containerId}', ${JSON.stringify(p).replace(/"/g, "&quot;")})">${escapeHtml(p)}</button>`).join("")}</div>
         <div class="chat-input">
-          <textarea id="${containerId}-input" placeholder="${escapeHtml(name)}에 대해 궁금한 점을 자유롭게 물어보세요"></textarea>
+          <textarea id="${containerId}-input" placeholder="${escapeHtml(name)}에 대해 원하는 내용을 자유롭게 입력하세요 (예: 다음 실적 발표 전에 비중을 줄여야 할까?)"></textarea>
           <button type="button" class="btn btn-primary btn-sm" onclick="sendStockQuestion('${containerId}')">전송</button>
         </div>
         <div style="font-size:10.5px;color:#94a3b8;">※ AI 답변은 참고용이며 투자 판단의 책임은 본인에게 있습니다. 대화 내용은 앱을 닫으면 사라집니다.</div>`;
       const log = document.getElementById(`${containerId}-log`);
       if (log) log.scrollTop = log.scrollHeight;
+    }
+
+    async function runStockAnalysis(containerId, kind) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const ticker = box.dataset.ticker, name = box.dataset.name;
+      const hist = stockChatHistory[ticker] = stockChatHistory[ticker] || [];
+      if (hist.some(t => t.pending)) return;
+      const meta = STOCK_ANALYSES.find(a => a.kind === kind) || {};
+      const turn = { q: `${meta.icon || ""} ${meta.label || kind}`, pending: true, analysis: true };
+      hist.push(turn);
+      renderStockChat(containerId);
+      try {
+        const resp = await apiFetch("/api/stocks/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ticker, name, kind,
+            holding_id: box.dataset.holdingId ? Number(box.dataset.holdingId) : null,
+            watchlist_id: box.dataset.watchlistId ? Number(box.dataset.watchlistId) : null })
+        });
+        const d = await resp.json();
+        Object.assign(turn, { pending: false, ok: resp.ok && d.ok !== false, q: d.question || turn.q, a: d.answer || d.detail || "분석 결과를 받지 못했습니다.",
+          scenarios: d.scenarios || null, model: d.model_used, ms: d.latency_ms, source: d.source, notice: d.notice || "" });
+      } catch (e) {
+        Object.assign(turn, { pending: false, ok: false, a: "분석 중 오류가 발생했습니다." });
+      }
+      renderStockChat(containerId);
     }
 
     async function sendStockQuestion(containerId, presetQuestion) {
@@ -5172,7 +5251,7 @@
       const box = document.getElementById("modal-ai-chat");
       box.dataset.ticker = ticker; box.dataset.name = name;
       box.dataset.holdingId = holdingId || ""; box.dataset.watchlistId = watchlistId || "";
-      document.getElementById("stock-chat-title").textContent = `💬 ${name} — AI에게 질문`;
+      document.getElementById("stock-chat-title").textContent = `🤖 ${name} — AI 분석 · 질문`;
       document.getElementById("modal-stock-chat").classList.add("active");
       renderStockChat("modal-ai-chat");
     }
@@ -5261,6 +5340,37 @@
       }
       if (d.status === "cancelled" || d.status === "available") showToast(d.message || "");
     };
+
+    // ---------------- 🔠 화면 글자 크기 ----------------
+    const FONT_SCALES = [ { v: 85, label: "작게" }, { v: 100, label: "기본" }, { v: 115, label: "크게" }, { v: 130, label: "더 크게" }, { v: 150, label: "아주 크게" } ];
+    function getFontScale() {
+      const v = parseInt(localStorage.getItem("krx_font_scale") || "100", 10);
+      return FONT_SCALES.some(x => x.v === v) ? v : 100;
+    }
+    function applyFontScale(v) {
+      let applied = false;
+      try {
+        if (window.AndroidBridge && AndroidBridge.setTextZoom) { AndroidBridge.setTextZoom(String(v)); applied = true; }
+      } catch (e) { applied = false; }
+      if (!applied) document.documentElement.style.zoom = String(v / 100);
+    }
+    function setFontScale(v) {
+      localStorage.setItem("krx_font_scale", String(v));
+      applyFontScale(v);
+      renderFontScaleOptions();
+      showToast(`🔠 글자 크기: ${(FONT_SCALES.find(x => x.v === v) || {}).label || v + "%"} (${v}%)`);
+    }
+    function renderFontScaleOptions() {
+      const box = document.getElementById("font-scale-options");
+      if (!box) return;
+      const cur = getFontScale();
+      box.innerHTML = FONT_SCALES.map(x => `
+        <button type="button" onclick="setFontScale(${x.v})" style="flex:1;min-width:58px;padding:8px 4px;border-radius:10px;cursor:pointer;font-family:inherit;font-weight:800;
+          border:${x.v === cur ? "2px solid #ea580c" : "1px solid #fed7aa"};background:${x.v === cur ? "#ffedd5" : "#ffffff"};color:#9a3412;">
+          <div style="font-size:${Math.round(13 * x.v / 100)}px;">가</div><div style="font-size:10.5px;">${x.label}</div>
+        </button>`).join("");
+    }
+    document.addEventListener("DOMContentLoaded", () => { const v = getFontScale(); if (v !== 100) applyFontScale(v); });
 </script>
 </body>
 </html>

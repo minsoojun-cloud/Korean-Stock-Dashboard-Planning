@@ -483,6 +483,20 @@ public class AndroidBridge {
     }
 
     @JavascriptInterface
+    public String setTextZoom(String percent) {
+        final int pct;
+        try {
+            pct = Math.max(70, Math.min(200, Integer.parseInt(percent.trim())));
+        } catch (Exception e) {
+            return "error: invalid";
+        }
+        activity.getSharedPreferences("krx_ui_prefs", android.content.Context.MODE_PRIVATE)
+                .edit().putInt("text_zoom", pct).apply();
+        main.post(() -> webView.getSettings().setTextZoom(pct));
+        return "ok";
+    }
+
+    @JavascriptInterface
     public String checkForUpdate() {
         main.post(() -> activity.checkForAppUpdate(true));
         return "ok";
